@@ -1,8 +1,22 @@
+
 function json(data, status = 200) {
   return Response.json(data, {
     status,
     headers: { "Cache-Control": "no-store" }
   });
+}
+
+function decodeTokenPayload(token) {
+  const parts = token.split(".");
+  if (parts.length !== 3) {
+    throw new Error("Invalid Firebase token.");
+  }
+
+  const payload = parts[1]
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+
+  return JSON.parse(atob(payload));
 }
 
 async function verifyFirebaseIdToken(idToken, apiKey) {
@@ -29,9 +43,23 @@ async function verifyFirebaseIdToken(idToken, apiKey) {
     throw new Error("Firebase sign-in could not be verified.");
   }
 
+  const user = data.users[0];
+  const claims = decodeTokenPayload(idToken);
+
+  if (!claims.auth_time ||
+      Math.floor(Date.now() / 1000) - claims.auth_time > 900 ||
+      claims.auth_time > Math.floor(Date.now() / 1000) + 60) {
+    throw new Error("Please sign in to Firebase again with your new password.");
+  }
+
+  if (claims.sub !== user.localId ||
+      claims.aud !== "campus-connect-16488") {
+    throw new Error("Firebase account verification failed.");
+  }
+
   return {
-    uid: String(data.users[0].localId),
-    email: String(data.users[0].email).trim().toLowerCase()
+    uid: String(user.localId),
+    email: String(user.email).trim().toLowerCase()
   };
 }
 
