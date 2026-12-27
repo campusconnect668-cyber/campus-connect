@@ -20,6 +20,7 @@ input{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:7px;font-si
 .message{margin-top:16px;text-align:center;font-weight:bold}
 .hidden{display:none}
 a{display:block;text-align:center;margin-top:20px;color:#123b67}
+.forgot{margin-top:14px;font-size:14px}
 </style>
 </head>
 <body>
@@ -52,6 +53,8 @@ a{display:block;text-align:center;margin-top:20px;color:#123b67}
 <label>Password</label>
 <input id="loginPassword" type="password" required>
 
+<a href="#" id="forgotPassword" class="forgot">Forgot Password?</a>
+
 <button class="submit" type="submit">Login</button>
 </form>
 
@@ -59,7 +62,28 @@ a{display:block;text-align:center;margin-top:20px;color:#123b67}
 <a href="index.html">Back to Campus Connect Website</a>
 </div>
 
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAzU7ZEoPFfpAVwMGU0mBD1q6lCbZ4kEvo",
+  authDomain: "campus-connect-16488.firebaseapp.com",
+  projectId: "campus-connect-16488",
+  storageBucket: "campus-connect-16488.firebasestorage.app",
+  messagingSenderId: "327773621534",
+  appId: "1:327773621534:web:6abcb4efde388b2264cd0f"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+
 const registerTab = document.getElementById("registerTab");
 const loginTab = document.getElementById("loginTab");
 const registerForm = document.getElementById("registerForm");
@@ -124,15 +148,15 @@ loginForm.onsubmit = async (event) => {
   event.preventDefault();
   showMessage("Logging in...");
 
+  const email = document.getElementById("loginEmail").value.trim();
+  const password = document.getElementById("loginPassword").value;
+
   try {
     const response = await fetch("/api/login", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       credentials: "same-origin",
-      body: JSON.stringify({
-        email: document.getElementById("loginEmail").value,
-        password: document.getElementById("loginPassword").value
-      })
+      body: JSON.stringify({ email, password })
     });
 
     const data = await response.json();
@@ -145,14 +169,96 @@ loginForm.onsubmit = async (event) => {
       throw new Error("Login response did not include student details.");
     }
 
-    showMessage("Login successful! Opening your dashboard...", true);
+    showMessage("Connecting your account securely...");
+
+    try {
+      let credential;
+
+      try {
+        credential = await signInWithEmailAndPassword(auth, email, password);
+      } catch (firebaseError) {
+        if (firebaseError.code !== "auth/user-not-found" &&
+            firebaseError.code !== "auth/invalid-credential" &&
+            firebaseError.code !== "auth/invalid-login-credentials") {
+          throw firebaseError;
+        }
+
+        credential = await createUserWithEmailAndPassword(
+          auth, email, password
+        );
+      }
+
+      const idToken = await credential.user.getIdToken();
+
+      const linkResponse = await fetch("/api/firebase-link", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        credentials: "same-origin",
+        body: JSON.stringify({ idToken })
+      });
+
+      const linkData = await linkResponse.json();
+
+      if (!linkResponse.ok) {
+        throw new Error(linkData.error || "Account linking failed.");
+      }
+
+      showMessage("Login successful! Opening dashboard...", true);
+
+    } catch (firebaseError) {
+      console.error("Firebase linking error:", firebaseError);
+      showMessage(
+        "Campus Connect login succeeded, but password recovery could not be connected. Please contact the administrator.",
+        false
+      );
+
+      return;
+    }
 
     setTimeout(() => {
       window.location.href = "student-dashboard.html";
-    }, 1000);
+    }, 1200);
 
   } catch (error) {
     showMessage(error.message);
+  }
+};
+
+document.getElementById("forgotPassword").onclick = async (event) => {
+  event.preventDefault();
+
+  const email = document.getElementById("loginEmail").value.trim();
+
+  if (!email) {
+    showMessage("Please enter your registered email address first.");
+    document.getElementById("loginEmail").focus();
+    return;
+  }
+
+  showMessage("Sending password reset email...");
+
+  try {
+    const actionCodeSettings = {
+      url: window.location.origin + "/reset-password.html",
+      handleCodeInApp: true
+    };
+
+    await sendPasswordResetEmail(
+      auth,
+      email,
+      actionCodeSettings
+    );
+
+    showMessage(
+      "If the email is registered, a password reset link has been sent. Check your inbox and spam folder.",
+      true
+    );
+
+  } catch (error) {
+    console.error(error);
+    showMessage(
+      "We could not send the reset email. Check the email address and Firebase settings."
+    );
   }
 };
 </script>
