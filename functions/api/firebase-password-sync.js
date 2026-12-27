@@ -11,7 +11,11 @@ async function verifyFirebaseIdToken(idToken, apiKey) {
     throw new Error("Firebase API key is not configured.");
   }
 
-  if (typeof idToken !== "string" || idToken.length < 100) {
+  if (
+    typeof idToken !== "string" ||
+    idToken.length < 100 ||
+    idToken.length > 5000
+  ) {
     throw new Error("Invalid Firebase sign-in token.");
   }
 
@@ -34,6 +38,36 @@ async function verifyFirebaseIdToken(idToken, apiKey) {
     uid: String(data.users[0].localId),
     email: String(data.users[0].email).trim().toLowerCase()
   };
+}
+
+async function verifyNewFirebasePassword(email, password, uid, apiKey) {
+  const response = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        password,
+        returnSecureToken: true
+      })
+    }
+  );
+
+  const data = await response.json();
+
+  if (
+    !response.ok ||
+    !data.localId ||
+    String(data.localId) !== uid ||
+    String(data.email).trim().toLowerCase() !== email
+  ) {
+    throw new Error(
+      "The new password could not be confirmed with Firebase. Please complete the password reset and try again."
+    );
+  }
+
+  return true;
 }
 
 function toHex(buffer) {
@@ -63,6 +97,10 @@ async function hashPassword(password, salt) {
 
 export async function onRequestPost({ request, env }) {
   try {
+    if (!env.DB) {
+      return json({ error: "Database is not configured." }, 500);
+    }
+
     const body = await request.json();
     const newPassword = String(body.newPassword || "");
 
@@ -74,6 +112,13 @@ export async function onRequestPost({ request, env }) {
 
     const firebase = await verifyFirebaseIdToken(
       body.idToken,
+      env.FIREBASE_API_KEY
+    );
+
+    await verifyNewFirebasePassword(
+      firebase.email,
+      newPassword,
+      firebase.uid,
       env.FIREBASE_API_KEY
     );
 
